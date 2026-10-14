@@ -8,16 +8,13 @@ function calculateEarnedInterest(loan) {
   const installments = loan.installments || [];
   const rate = parseFloat(loan.interest_rate) || 0;
 
-  // 1. Fully Completed / Settled Loans (Option A: Earned Interest = Total Paid - Net Principal)
+  // 1. Fully Completed / Settled Loans: Earned Interest = Total Cash Received - Original Principal
   if (loan.status === 'received') {
     const totalPaid = installments.length > 0
       ? installments.reduce((acc, i) => acc + (parseFloat(i.amount_paid) || 0), 0)
       : Math.max(0, (parseFloat(loan.total_amount) || (principal + (parseFloat(loan.interest_amount) || 0))) - (parseFloat(loan.discount_amount) || 0));
     
-    const totalDiscount = (installments || []).reduce((acc, i) => acc + (parseFloat(i.discount_amount) || 0), 0) + (parseFloat(loan.discount_amount) || 0);
-    const effectivePrincipal = Math.max(0, principal - totalDiscount);
-    
-    return Math.max(0, Math.round((totalPaid - effectivePrincipal) * 100) / 100);
+    return Math.max(0, Math.round((totalPaid - principal) * 100) / 100);
   }
 
   // 2. Active / Partial Loans with Installment Payments (Extract Interest Paid, ignoring principal returns)

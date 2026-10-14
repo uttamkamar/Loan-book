@@ -490,6 +490,54 @@ export default function InstallmentModal({
               </select>
             </div>
 
+            {/* CASH + UPI SPLIT BREAKDOWN INPUTS */}
+            {paymentMode === 'Cash + UPI' && (
+              <div className="form-group" style={{ gridColumn: 'span 2', background: 'rgba(99, 102, 241, 0.08)', padding: '0.875rem', borderRadius: 'var(--radius-md)', border: '1px solid rgba(99, 102, 241, 0.3)' }}>
+                <label className="form-label" style={{ color: '#818cf8', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>💵 + 📱 Split Payment Breakdown (Cash + UPI)</span>
+                  <span style={{ fontSize: '0.72rem', color: '#10b981' }}>Total: ₹{numPaid.toLocaleString('en-IN')}</span>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.35rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Cash Amount (₹)</label>
+                    <input 
+                      type="number"
+                      step="any"
+                      className="form-input mono"
+                      placeholder="e.g. 2000"
+                      value={cashAmount}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCashAmount(val);
+                        if (numPaid > 0 && val !== '') {
+                          const remaining = Math.max(0, numPaid - (parseFloat(val) || 0));
+                          setUpiAmount(String(remaining));
+                        }
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>UPI Amount (₹)</label>
+                    <input 
+                      type="number"
+                      step="any"
+                      className="form-input mono"
+                      placeholder="e.g. 3000"
+                      value={upiAmount}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setUpiAmount(val);
+                        if (numPaid > 0 && val !== '') {
+                          const remaining = Math.max(0, numPaid - (parseFloat(val) || 0));
+                          setCashAmount(String(remaining));
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* ROW 2: PENALTY CHARGED & DISCOUNT GIVEN (SIDE-BY-SIDE) */}
             <div className="form-group">
               <label className="form-label" style={{ color: '#ef4444', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>

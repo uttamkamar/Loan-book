@@ -822,6 +822,14 @@ app.put('/api/loans/:id', handleUploadOrJson, async (req, res) => {
 
     // Handle any uploaded files during update
     const allFiles = req.files || [];
+
+    // Handle Payment Proof for Initial Loan Disbursement if uploaded during update
+    const proofFile = allFiles.find(f => f.fieldname === 'payment_proof' || f.fieldname === 'proof_file' || f.fieldname === 'proof');
+    if (proofFile) {
+      const proofPath = '/uploads/documents/' + proofFile.filename;
+      await query(`UPDATE loans SET proof_path = ? WHERE id = ?`, [proofPath, loanId]);
+    }
+
     const docFiles = allFiles.filter(f => f.fieldname === 'document_files' || f.fieldname === 'document_file');
     for (let docFile of docFiles.slice(0, 5)) {
       const relPath = '/uploads/documents/' + docFile.filename;
@@ -851,6 +859,27 @@ app.put('/api/loans/:id', handleUploadOrJson, async (req, res) => {
     res.json({ message: 'Loan updated successfully' });
   } catch (err) {
     console.error('Error updating loan:', err);
+    res.status(500).json({ error: sanitizeError(err) });
+  }
+});
+
+// UPLOAD / UPDATE initial disbursement payment proof for a specific loan
+app.post('/api/loans/:id/proof', handleUploadOrJson, async (req, res) => {
+  try {
+    const loanId = req.params.id;
+    const allFiles = req.files || [];
+    const proofFile = allFiles.find(f => f.fieldname === 'payment_proof' || f.fieldname === 'proof_file' || f.fieldname === 'proof') || (req.file ? req.file : null);
+    
+    if (!proofFile) {
+      return res.status(400).json({ error: 'No payment proof file uploaded' });
+    }
+
+    const proofPath = '/uploads/documents/' + proofFile.filename;
+    await query(`UPDATE loans SET proof_path = ? WHERE id = ?`, [proofPath, loanId]);
+
+    res.json({ message: 'Loan disbursement payment proof uploaded successfully', proof_path: proofPath });
+  } catch (err) {
+    console.error('Error uploading loan proof:', err);
     res.status(500).json({ error: sanitizeError(err) });
   }
 });

@@ -16,6 +16,7 @@ import {
   fetchLoanById,
   createLoan, 
   updateLoan, 
+  uploadLoanProof,
   deleteLoan, 
   addInstallment, 
   updateInstallment,
@@ -219,6 +220,15 @@ export default function App() {
     }
   };
 
+  const handleUploadLoanProof = async (loanId, formData) => {
+    try {
+      await uploadLoanProof(loanId, formData);
+      await loadData();
+    } catch (err) {
+      alert('Failed to upload payment proof: ' + err.message);
+    }
+  };
+
   return (
     <div className="app-container">
       
@@ -314,6 +324,7 @@ export default function App() {
           setActiveProofIndex(index);
         }}
         onUpdateTagColor={handleUpdateTagColor}
+        onUploadProof={handleUploadLoanProof}
       />
 
       <PaymentProofGalleryModal 

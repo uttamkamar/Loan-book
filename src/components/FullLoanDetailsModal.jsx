@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { formatTime12Hour } from '../utils/dateUtils';
 import { 
   X, FileText, Camera, DollarSign, Calendar, ShieldAlert, 
   CheckCircle2, Clock, ChevronDown, ChevronUp, Printer, File, ArrowRight, PlusCircle, FileCheck,
-  ZoomIn, Download
+  ZoomIn, Download, Upload
 } from 'lucide-react';
 import { downloadPaymentProof } from './PaymentProofGalleryModal';
 
@@ -15,9 +15,28 @@ export default function FullLoanDetailsModal({
   onOpenCollateralModal,
   onOpenProofModal,
   onToggleFlag,
-  onUpdateTagColor
+  onUpdateTagColor,
+  onUploadProof
 }) {
   const [showInstallmentAccordion, setShowInstallmentAccordion] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleProofFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !loan || !onUploadProof) return;
+    try {
+      setUploading(true);
+      const formData = new FormData();
+      formData.append('payment_proof', file);
+      await onUploadProof(loan.id, formData);
+    } catch (err) {
+      alert('Failed to upload payment proof image: ' + err.message);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   if (!isOpen || !loan) return null;
 
@@ -292,6 +311,15 @@ export default function FullLoanDetailsModal({
             </span>
           </div>
 
+          {/* Hidden file input for uploading payment proof */}
+          <input 
+            type="file" 
+            ref={fileInputRef} 
+            onChange={handleProofFileChange} 
+            accept="image/*,application/pdf" 
+            style={{ display: 'none' }} 
+          />
+
           {loan.proof_path ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', gap: '1rem', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
@@ -324,6 +352,17 @@ export default function FullLoanDetailsModal({
 
                 <button 
                   type="button"
+                  onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                  disabled={uploading}
+                  className="btn btn-secondary" 
+                  style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
+                >
+                  <Upload size={13} />
+                  <span>{uploading ? 'Uploading...' : 'Replace Proof'}</span>
+                </button>
+
+                <button 
+                  type="button"
                   onClick={() => downloadPaymentProof(loan.proof_path, loan.loan_taker, loan.id, loan.date_given)}
                   className="btn btn-primary" 
                   style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
@@ -334,12 +373,23 @@ export default function FullLoanDetailsModal({
               </div>
             </div>
           ) : (
-            <div style={{ background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-color)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-color)', fontSize: '0.78rem', color: 'var(--text-muted)', flexWrap: 'wrap', gap: '0.75rem' }}>
               {(loan.payment_mode || '').toLowerCase() === 'cash' ? (
                 <span>💵 <strong>Cash Disbursed:</strong> No initial disbursement proof needed for Cash transaction.</span>
               ) : (
                 <span>📷 No initial disbursement payment proof attached for lender.</span>
               )}
+
+              <button 
+                type="button"
+                onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                disabled={uploading}
+                className="btn btn-primary" 
+                style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', marginLeft: 'auto' }}
+              >
+                <Upload size={13} />
+                <span>{uploading ? 'Uploading Image...' : '＋ Upload Payment Proof Image'}</span>
+              </button>
             </div>
           )}
         </div>

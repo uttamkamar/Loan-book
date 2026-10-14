@@ -166,17 +166,78 @@ export default function LoanTable({
     if (!loan) return 0;
     const principal = parseFloat(loan.loan_amount) || 0;
     const installments = loan.installments || [];
+    const rate = parseFloat(loan.interest_rate) || 0;
 
-    let totalPaid = 0;
-    if (installments.length > 0) {
-      totalPaid = installments.reduce((acc, i) => acc + (parseFloat(i.amount_paid) || 0), 0);
-    } else if (loan.status === 'received') {
-      const origTot = parseFloat(loan.total_amount) || (principal + (parseFloat(loan.interest_amount) || 0));
-      const disc = parseFloat(loan.discount_amount) || 0;
-      totalPaid = Math.max(0, origTot - disc);
+    if (loan.status === 'received') {
+      const totalPaid = installments.length > 0
+        ? installments.reduce((acc, i) => acc + (parseFloat(i.amount_paid) || 0), 0)
+        : Math.max(0, (parseFloat(loan.total_amount) || (principal + (parseFloat(loan.interest_amount) || 0))) - (parseFloat(loan.discount_amount) || 0));
+      
+      return Math.max(0, Math.round((totalPaid - principal) * 100) / 100);
     }
 
-    return Math.max(0, totalPaid - principal);
+    if (installments.length > 0) {
+      if (loan.interest_type === 'flat') {
+        const totalPaid = installments.reduce((acc, i) => acc + (parseFloat(i.amount_paid) || 0), 0);
+        const fixedInterest = Math.round((principal * (rate / 100)) * 100) / 100;
+        return Math.min(totalPaid, fixedInterest);
+      }
+
+      let currentPrincipal = principal;
+      let initialInterest = Math.round((principal * (rate / 100)) * 100) / 100;
+      let unpaidInterestAccrued = initialInterest;
+      let earnedInterest = 0;
+
+      const sortedInsts = [...installments].sort((a, b) => {
+        const dateA = new Date(a.payment_date || a.created_at || 0).getTime();
+        const dateB = new Date(b.payment_date || b.created_at || 0).getTime();
+        if (dateA !== dateB) return dateA - dateB;
+        return (a.installment_no || 0) - (b.installment_no || 0);
+      });
+
+      for (const inst of sortedInsts) {
+        const paid = parseFloat(inst.amount_paid) || 0;
+        const discount = parseFloat(inst.discount_amount) || 0;
+        
+        const rawPrincipalPaid = inst.principal_paid !== undefined && inst.principal_paid !== null && inst.principal_paid !== ''
+          ? parseFloat(inst.principal_paid)
+          : null;
+
+        let interestPaid = 0;
+        let principalPaid = 0;
+
+        const isExplicitOverride = Boolean(inst.is_override) || (
+          rawPrincipalPaid !== null && 
+          rawPrincipalPaid > 0 && 
+          (rawPrincipalPaid !== paid || unpaidInterestAccrued === 0)
+        );
+
+        if (isExplicitOverride) {
+          principalPaid = Math.min(currentPrincipal, rawPrincipalPaid);
+          interestPaid = Math.max(0, paid - principalPaid);
+        } else {
+          interestPaid = Math.min(paid, unpaidInterestAccrued);
+          principalPaid = Math.max(0, paid - interestPaid);
+        }
+
+        earnedInterest += interestPaid;
+        unpaidInterestAccrued = Math.max(0, Math.round((unpaidInterestAccrued - interestPaid) * 100) / 100);
+        currentPrincipal = Math.max(0, Math.round((currentPrincipal - principalPaid - discount) * 100) / 100);
+
+        if (unpaidInterestAccrued === 0 && currentPrincipal > 0) {
+          const extVal = inst.extension_interest !== undefined && inst.extension_interest !== null && inst.extension_interest !== ''
+            ? parseFloat(inst.extension_interest)
+            : null;
+          if (extVal !== null && !isNaN(extVal) && extVal > 0) {
+            unpaidInterestAccrued = extVal;
+          }
+        }
+      }
+
+      return Math.round(earnedInterest * 100) / 100;
+    }
+
+    return 0;
   }
 
   // Downside summary calculations memoized for optimal performance

@@ -49,6 +49,14 @@ export async function updateLoan(id, data) {
   return await parseResponse(res, 'Failed to update loan');
 }
 
+export async function uploadLoanProof(loanId, formData) {
+  const res = await fetch(`${API_BASE}/loans/${loanId}/proof`, {
+    method: 'POST',
+    body: formData
+  });
+  return await parseResponse(res, 'Failed to upload loan payment proof');
+}
+
 export async function updateLoanTagColor(id, tagColor) {
   const res = await fetch(`${API_BASE}/loans/${id}/tag-color`, {
     method: 'PUT',
