@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useLayoutEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { formatTime12Hour } from '../utils/dateUtils';
 import { 
-  Search, Filter, ShieldAlert, FileText, PlusCircle, 
+  Search, Filter, ShieldAlert, ShieldCheck, FileText, PlusCircle, 
   CheckCircle, Clock, Trash2, Edit3, Eye, EyeOff, FolderOpen,
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreVertical
 } from 'lucide-react';
@@ -57,11 +58,80 @@ export default function LoanTable({
 
   // Row Actions More Menu State
   const [openMenuLoanId, setOpenMenuLoanId] = useState(null);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const triggerRefs = useRef({});
+  const dropdownRef = useRef(null);
+  const tableScrollRef = useRef(null);
 
-  // Close row actions dropdown on click outside or Escape key press
+  const isRowMasked = useCallback((loanId) => {
+    if (isGlobalPrivacyOn) {
+      return !toggledRows.has(loanId);
+    }
+    return toggledRows.has(loanId);
+  }, [isGlobalPrivacyOn, toggledRows]);
+
+  const updateMenuPosition = useCallback(() => {
+    if (openMenuLoanId === null) return;
+    const triggerEl = triggerRefs.current[openMenuLoanId];
+    if (!triggerEl) {
+      setOpenMenuLoanId(null);
+      return;
+    }
+
+    const rect = triggerEl.getBoundingClientRect();
+    const scrollContainer = tableScrollRef.current;
+    if (scrollContainer) {
+      const containerRect = scrollContainer.getBoundingClientRect();
+      if (rect.right < containerRect.left || rect.left > containerRect.right) {
+        setOpenMenuLoanId(null);
+        return;
+      }
+    }
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      setOpenMenuLoanId(null);
+      return;
+    }
+
+    const menuEl = dropdownRef.current;
+    const menuWidth = menuEl ? menuEl.offsetWidth : 170;
+    const menuHeight = menuEl ? menuEl.offsetHeight : 168;
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUpward = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+    const top = openUpward
+      ? Math.max(8, rect.top - menuHeight - 4)
+      : Math.min(rect.bottom + 4, window.innerHeight - menuHeight - 8);
+
+    setMenuPosition({
+      top,
+      left,
+      transformOrigin: openUpward ? 'bottom right' : 'top right'
+    });
+  }, [openMenuLoanId]);
+
+  useLayoutEffect(() => {
+    if (openMenuLoanId === null) {
+      setMenuPosition(null);
+      return;
+    }
+    updateMenuPosition();
+  }, [openMenuLoanId, updateMenuPosition]);
+
   useEffect(() => {
+    if (openMenuLoanId !== null && isRowMasked(openMenuLoanId)) {
+      setOpenMenuLoanId(null);
+      setMenuPosition(null);
+    }
+  }, [openMenuLoanId, isRowMasked]);
+
+  // Close row actions dropdown on click/focus outside or Escape key press
+  useEffect(() => {
+    if (openMenuLoanId === null) return;
+
     const handleClickOutside = (e) => {
-      if (!e.target.closest('.row-actions-container')) {
+      if (!(e.target instanceof Element)) return;
+      if (!e.target.closest('.row-actions-container') && !e.target.closest('.row-actions-dropdown')) {
         setOpenMenuLoanId(null);
       }
     };
@@ -70,14 +140,23 @@ export default function LoanTable({
         setOpenMenuLoanId(null);
       }
     };
+    const handleReposition = () => updateMenuPosition();
 
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('click', handleClickOutside);
+    document.addEventListener('focusin', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('click', handleClickOutside);
+      document.removeEventListener('focusin', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
     };
-  }, []);
+  }, [openMenuLoanId, updateMenuPosition]);
 
   const toggleRowPrivacy = (loanId) => {
     setToggledRows(prev => {
@@ -86,14 +165,6 @@ export default function LoanTable({
       else next.add(loanId);
       return next;
     });
-  };
-
-  const isRowMasked = (loanId) => {
-    if (isGlobalPrivacyOn) {
-      return !toggledRows.has(loanId);
-    } else {
-      return toggledRows.has(loanId);
-    }
   };
 
   // Compact space-saving Privacy Masking (e.g. B** D** W**)
@@ -272,6 +343,13 @@ export default function LoanTable({
 
   const { receivedLoansCount, receivedInterestTotal, receivedPrincipalTotal, receivedGrandTotal } = downsideSummary;
 
+  const openMenuLoan = useMemo(() => {
+    if (openMenuLoanId === null) return null;
+    const found = paginatedLoans.find(l => l.id === openMenuLoanId) || null;
+    if (!found || isRowMasked(found.id)) return null;
+    return found;
+  }, [openMenuLoanId, paginatedLoans, isRowMasked]);
+
   return (
     <div className="glass-card" style={{ padding: '1.25rem', marginBottom: '2rem' }}>
       
@@ -351,28 +429,27 @@ export default function LoanTable({
       </div>
 
       {/* Main Ledger Table */}
-      <div style={{ overflowX: 'auto' }}>
+      <div ref={tableScrollRef} style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.825rem' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, width: '40px', whiteSpace: 'nowrap' }}>Privacy</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, width: '95px', whiteSpace: 'nowrap' }}>Date</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '120px' }}>Loan Taker</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '90px', whiteSpace: 'nowrap' }}>Amount</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '95px', whiteSpace: 'nowrap' }}>Rate & Tenure</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '85px', whiteSpace: 'nowrap' }}>Return Date</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '95px', whiteSpace: 'nowrap' }}>Interest</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '105px', whiteSpace: 'nowrap' }}>Total / Due</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '95px', whiteSpace: 'nowrap' }}>Installments</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '140px', whiteSpace: 'nowrap' }}>Security & Papers</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '75px', whiteSpace: 'nowrap' }}>Status</th>
-              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '95px', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, width: '48px', whiteSpace: 'nowrap' }}>Privacy</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, width: '98px', whiteSpace: 'nowrap' }}>Date</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, width: '205px', minWidth: '198px', maxWidth: '210px' }}>Loan Taker</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '105px', whiteSpace: 'nowrap' }}>Amount</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '112px', width: '112px', whiteSpace: 'nowrap' }}>Rate & Tenure</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '109px', width: '109px', whiteSpace: 'nowrap' }}>Return Date</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '103px', width: '103px', whiteSpace: 'nowrap' }}>Interest</th>
+              <th style={{ padding: '0.75rem 0.45rem', fontWeight: 700, minWidth: '124px', width: '132px', whiteSpace: 'nowrap' }}>Total / Due</th>
+              <th style={{ padding: '0.75rem 0.45rem', fontWeight: 700, minWidth: '112px', width: '118px', whiteSpace: 'nowrap' }}>Installments</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '94px', width: '102px', whiteSpace: 'nowrap' }}>Status</th>
+              <th style={{ padding: '0.75rem 0.4rem', fontWeight: 700, minWidth: '165px', width: '179px', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {paginatedLoans.length === 0 ? (
               <tr>
-                <td colSpan="12" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <td colSpan="11" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                   No loan records found matching your filters.
                 </td>
               </tr>
@@ -439,7 +516,7 @@ export default function LoanTable({
                     </td>
 
                     {/* Loan Taker */}
-                    <td style={{ padding: '0.75rem 0.4rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    <td style={{ padding: '0.75rem 0.4rem', fontWeight: 700, color: 'var(--text-primary)', width: '205px', minWidth: '198px', maxWidth: '210px', overflowWrap: 'anywhere' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                         {tagStyle && (
                           <span 
@@ -501,9 +578,9 @@ export default function LoanTable({
                     </td>
 
                     {/* Total Amount & Remaining Due */}
-                    <td style={{ padding: '0.75rem 0.4rem', whiteSpace: 'nowrap' }}>
+                    <td style={{ padding: '0.75rem 0.45rem', whiteSpace: 'nowrap' }}>
                       <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Total Payable:</div>
-                      <div className="mono" style={{ fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                      <div className="mono" style={{ fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
                         {formatCurrency(loan.total_amount, masked)}
                       </div>
                       <div style={{ marginTop: '0.2rem' }}>
@@ -512,7 +589,7 @@ export default function LoanTable({
                         ) : (
                           <div>
                             <div style={{ fontSize: '0.68rem', color: '#f59e0b', fontWeight: 700 }}>Remaining Due:</div>
-                            <div className="mono" style={{ fontSize: '0.85rem', color: '#f59e0b', fontWeight: 800 }}>
+                            <div className="mono" style={{ fontSize: '0.86rem', color: '#f59e0b', fontWeight: 800 }}>
                               {formatCurrency(loan.balance_due, masked)}
                             </div>
                           </div>
@@ -521,10 +598,10 @@ export default function LoanTable({
                     </td>
 
                     {/* INSTALLMENTS CELL */}
-                    <td style={{ padding: '0.75rem 0.4rem', whiteSpace: 'normal' }}>
+                    <td style={{ padding: '0.75rem 0.45rem', whiteSpace: 'normal' }}>
                       {installmentsPaid > 0 ? (
                         <div>
-                          <div className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#10b981' }}>
+                          <div className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#10b981', whiteSpace: 'nowrap' }}>
                             {formatCurrency(installmentsPaid, masked)} paid
                           </div>
                           
@@ -548,7 +625,7 @@ export default function LoanTable({
                                 }
                               }}
                               style={{ 
-                                fontSize: '0.68rem', 
+                                fontSize: '0.69rem', 
                                 color: '#818cf8', 
                                 marginTop: '0.2rem', 
                                 cursor: 'pointer',
@@ -559,7 +636,8 @@ export default function LoanTable({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '0.2rem',
-                                fontWeight: 600
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap'
                               }}
                             >
                               <span>({loan.installments.length} payments 📁)</span>
@@ -571,54 +649,8 @@ export default function LoanTable({
                       )}
                     </td>
 
-                    {/* Security Collateral Vault & Paperwork Badges */}
-                    <td style={{ padding: '0.75rem 0.4rem' }}>
-                      {isHighValue || hasCollateral || hasDocs ? (
-                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                          {hasCollateral ? (
-                            <button 
-                              onClick={() => !masked && onOpenCollateralModal(loan)}
-                              disabled={masked}
-                              className="btn btn-secondary"
-                              style={{ padding: '0.2rem 0.4rem', fontSize: '0.68rem', opacity: masked ? 0.35 : 1, cursor: masked ? 'not-allowed' : 'pointer' }}
-                              title={masked ? "Privacy Active: Unmask borrower eye toggle to view collateral" : "View Security Collateral Item & Photos"}
-                            >
-                              <ShieldCheck size={11} color={masked ? "var(--text-muted)" : "#a855f7"} />
-                              <span>Collateral ({loan.collaterals.length})</span>
-                            </button>
-                          ) : isHighValue ? (
-                            <button 
-                              onClick={() => !masked && onOpenCollateralModal(loan)}
-                              disabled={masked}
-                              className="btn btn-warning"
-                              style={{ padding: '0.2rem 0.4rem', fontSize: '0.68rem', opacity: masked ? 0.35 : 1, cursor: masked ? 'not-allowed' : 'pointer' }}
-                              title={masked ? "Privacy Active: Unmask borrower eye toggle to add collateral" : "Add Security Collateral"}
-                            >
-                              <PlusCircle size={11} />
-                              <span>Add Security</span>
-                            </button>
-                          ) : null}
-
-                          {hasDocs ? (
-                            <button 
-                              onClick={() => !masked && onOpenPaperworkModal(loan)}
-                              disabled={masked}
-                              className="btn btn-secondary"
-                              style={{ padding: '0.2rem 0.4rem', fontSize: '0.68rem', opacity: masked ? 0.35 : 1, cursor: masked ? 'not-allowed' : 'pointer' }}
-                              title={masked ? "Privacy Active: Unmask borrower eye toggle to view documents" : "View Attached Paperwork Documents"}
-                            >
-                              <FileText size={11} color={masked ? "var(--text-muted)" : "#6366f1"} />
-                              <span>Papers ({loan.documents.length})</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>-</span>
-                      )}
-                    </td>
-
                     {/* Status Badge (Reduced Text Size) */}
-                    <td style={{ padding: '0.75rem 0.4rem' }}>
+                    <td style={{ padding: '0.75rem 0.4rem', whiteSpace: 'nowrap' }}>
                       <span className={`badge badge-${loan.status}`} style={{ fontSize: '0.62rem', padding: '0.15rem 0.4rem' }}>
                         {loan.status === 'received' && <CheckCircle size={11} />}
                         {loan.status === 'active' && <Clock size={11} />}
@@ -676,9 +708,13 @@ export default function LoanTable({
                           <span>{loan.status === 'received' ? 'Payment' : 'Pay'}</span>
                         </button>
 
-                        {/* 3. Three-Dot More Button & Dropdown Menu */}
+                        {/* 3. Three-Dot More Button */}
                         <div className="row-actions-container">
                           <button 
+                            ref={(el) => {
+                              if (el) triggerRefs.current[loan.id] = el;
+                              else delete triggerRefs.current[loan.id];
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (masked) return;
@@ -698,36 +734,6 @@ export default function LoanTable({
                           >
                             <MoreVertical size={14} />
                           </button>
-
-                          {!masked && openMenuLoanId === loan.id && (
-                            <div className="row-actions-dropdown">
-                              <button
-                                className="row-actions-dropdown-item"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenMenuLoanId(null);
-                                  onEditLoan(loan);
-                                }}
-                                title="Edit loan details"
-                              >
-                                <Edit3 size={14} />
-                                <span>Edit Loan</span>
-                              </button>
-
-                              <button
-                                className="row-actions-dropdown-item danger"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenMenuLoanId(null);
-                                  onDeleteLoan(loan.id);
-                                }}
-                                title="Delete loan entry"
-                              >
-                                <Trash2 size={14} />
-                                <span>Delete Loan</span>
-                              </button>
-                            </div>
-                          )}
                         </div>
 
                       </div>
@@ -858,6 +864,106 @@ export default function LoanTable({
           </div>
         </div>
       </div>
+
+      {/* Three-Dot More Actions Dropdown Portal */}
+      {openMenuLoan && createPortal(
+        <div
+          ref={dropdownRef}
+          className="row-actions-dropdown"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            top: menuPosition ? `${menuPosition.top}px` : '-9999px',
+            left: menuPosition ? `${menuPosition.left}px` : '-9999px',
+            transformOrigin: menuPosition ? menuPosition.transformOrigin : 'top right',
+            visibility: menuPosition ? 'visible' : 'hidden'
+          }}
+        >
+          <button
+            className="row-actions-dropdown-item"
+            onClick={() => {
+              if (isRowMasked(openMenuLoan.id)) return;
+              setOpenMenuLoanId(null);
+              onEditLoan(openMenuLoan);
+            }}
+            title="Edit loan details"
+          >
+            <Edit3 size={14} />
+            <span>Edit Loan</span>
+          </button>
+
+          {(openMenuLoan.collaterals && openMenuLoan.collaterals.length > 0) ? (
+            <button
+              className="row-actions-dropdown-item"
+              onClick={() => {
+                if (isRowMasked(openMenuLoan.id)) return;
+                setOpenMenuLoanId(null);
+                onOpenCollateralModal(openMenuLoan);
+              }}
+              title="View Security Collateral Item & Photos"
+            >
+              <ShieldCheck size={14} color="#a855f7" />
+              <span>Collateral ({openMenuLoan.collaterals.length})</span>
+            </button>
+          ) : parseFloat(openMenuLoan.loan_amount) >= 30000 ? (
+            <button
+              className="row-actions-dropdown-item"
+              onClick={() => {
+                if (isRowMasked(openMenuLoan.id)) return;
+                setOpenMenuLoanId(null);
+                onOpenCollateralModal(openMenuLoan);
+              }}
+              title="Add Security Collateral"
+            >
+              <PlusCircle size={14} color="#f59e0b" />
+              <span>Add Security</span>
+            </button>
+          ) : null}
+
+          {(openMenuLoan.documents && openMenuLoan.documents.length > 0) ? (
+            <button
+              className="row-actions-dropdown-item"
+              onClick={() => {
+                if (isRowMasked(openMenuLoan.id)) return;
+                setOpenMenuLoanId(null);
+                onOpenPaperworkModal(openMenuLoan);
+              }}
+              title="View Attached Paperwork Documents"
+            >
+              <FileText size={14} color="#6366f1" />
+              <span>Papers ({openMenuLoan.documents.length})</span>
+            </button>
+          ) : parseFloat(openMenuLoan.loan_amount) >= 30000 ? (
+            <button
+              className="row-actions-dropdown-item"
+              onClick={() => {
+                if (isRowMasked(openMenuLoan.id)) return;
+                setOpenMenuLoanId(null);
+                onOpenPaperworkModal(openMenuLoan);
+              }}
+              title="Add Paperwork Documents"
+            >
+              <FileText size={14} color="#818cf8" />
+              <span>Add Papers</span>
+            </button>
+          ) : null}
+
+          <hr className="row-actions-divider" aria-hidden="true" />
+
+          <button
+            className="row-actions-dropdown-item danger"
+            onClick={() => {
+              if (isRowMasked(openMenuLoan.id)) return;
+              setOpenMenuLoanId(null);
+              onDeleteLoan(openMenuLoan.id);
+            }}
+            title="Delete loan entry"
+          >
+            <Trash2 size={14} />
+            <span>Delete Loan</span>
+          </button>
+        </div>,
+        document.body
+      )}
 
     </div>
   );

@@ -603,11 +603,10 @@ tr:hover {
 }
 
 .row-actions-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 100;
-  min-width: 140px;
+  position: fixed;
+  z-index: 950;
+  min-width: 170px;
+  max-width: calc(100vw - 16px);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -617,6 +616,7 @@ tr:hover {
   flex-direction: column;
   gap: 0.15rem;
   backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   animation: fadeInDropdown 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: top right;
 }
@@ -651,7 +651,18 @@ tr:hover {
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
+}
+
+.row-actions-dropdown-item svg {
+  flex-shrink: 0;
+}
+
+.row-actions-divider {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 0.2rem 0.15rem;
 }
 
 .row-actions-dropdown-item:hover:not(:disabled) {
